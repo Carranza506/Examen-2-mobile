@@ -1,0 +1,458 @@
+openapi: 3.0.3
+info:
+  title: PaniniSupport API
+  description: REST API for the Panini FIFA World Cup 2026 album distribution support ticket system.
+  version: 1.0.0
+
+servers:
+  - url: https://api.paninisupport.com
+    description: Production
+
+tags:
+  - name: auth
+    description: Authentication
+  - name: tickets
+    description: Support ticket management
+
+paths:
+
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: Authenticate an agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: agent@panini.com
+              password: panini2026
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example
+                agent_name: Distribution Agent
+                email: agent@panini.com
+        '400':
+          description: Missing or malformed request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: BAD_REQUEST
+                message: email and password are required
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: UNAUTHORIZED
+                message: Invalid email or password
+
+  /api/tickets:
+    get:
+      tags: [tickets]
+      summary: List all support tickets, sorted by priority (HIGH first)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [OPEN, IN_PROGRESS, RESOLVED, CLOSED]
+          description: Filter tickets by status
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [INVENTORY, LOGISTICS, DISTRIBUTION, PROVIDER]
+          description: Filter tickets by category
+      responses:
+        '200':
+          description: Ticket list returned successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TicketDto'
+              example:
+                - id: T001
+                  title: Sticker pack shortage — WC2026 Group A
+                  priority: HIGH
+                  status: OPEN
+                  supplier: Editorial Panini S.A.
+                  created_at: "2026-05-10"
+                  category: INVENTORY
+                  description: >
+                    Inventory count shows 2,400 sticker packs missing from the Group A allocation.
+                    Distribution to retailers in CR and PA cannot proceed until resolved.
+                - id: T002
+                  title: Late shipment to San José distribution center
+                  priority: HIGH
+                  status: IN_PROGRESS
+                  supplier: LogiPack CR
+                  created_at: "2026-05-12"
+                  category: LOGISTICS
+                  description: >
+                    Shipment #CR-2026-05 departed Mexico City 72 hours behind schedule.
+                    ETA now June 4. Retailer pre-orders at risk.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [tickets]
+      summary: Create a new support ticket
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTicketRequest'
+            example:
+              title: Duplicate stickers in WC2026 premium pack
+              priority: MEDIUM
+              supplier: DistribuPack Norte
+              category: DISTRIBUTION
+              description: >
+                Customers in Panama City reported receiving duplicate sticker sets
+                instead of the full 50-sticker assortment in batch DP-CR-0042.
+      responses:
+        '201':
+          description: Ticket created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDto'
+              example:
+                id: T007
+                title: Duplicate stickers in WC2026 premium pack
+                priority: MEDIUM
+                status: OPEN
+                supplier: DistribuPack Norte
+                created_at: "2026-05-30"
+                category: DISTRIBUTION
+                description: >
+                  Customers in Panama City reported receiving duplicate sticker sets
+                  instead of the full 50-sticker assortment in batch DP-CR-0042.
+        '400':
+          description: Validation error — missing required fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: BAD_REQUEST
+                message: title, priority, supplier, category, and description are required
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/tickets/{id}:
+    get:
+      tags: [tickets]
+      summary: Get a single ticket by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+      responses:
+        '200':
+          description: Ticket found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDto'
+              example:
+                id: T004
+                title: Damaged collector tins — batch #CR-442
+                priority: HIGH
+                status: IN_PROGRESS
+                supplier: LogiPack CR
+                created_at: "2026-05-15"
+                category: LOGISTICS
+                description: >
+                  340 of 1,200 collector tins in batch CR-442 arrived with dented lids.
+                  Root cause under investigation. Replacement batch requested from central warehouse.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/tickets/{id}/status:
+    patch:
+      tags: [tickets]
+      summary: Update the status of a ticket
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStatusRequest'
+            example:
+              status: RESOLVED
+      responses:
+        '200':
+          description: Status updated — returns the full updated ticket
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDto'
+              example:
+                id: T005
+                title: Provider delay — gold sticker series week 3
+                priority: MEDIUM
+                status: RESOLVED
+                supplier: Editorial Panini S.A.
+                created_at: "2026-05-08"
+                category: PROVIDER
+                description: >
+                  Printing delay for gold-foil sticker series (items 450–500) resolved
+                  after an expedited production run was approved.
+        '400':
+          description: Invalid status value
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: BAD_REQUEST
+                message: "status must be one of: OPEN, IN_PROGRESS, RESOLVED, CLOSED"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Invalid state transition (e.g. re-opening a CLOSED ticket)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: CONFLICT
+                message: "Cannot transition from CLOSED to OPEN"
+
+  /api/tickets/{id}/priority:
+    patch:
+      tags: [tickets]
+      summary: Update the priority of a ticket
+      description: After updating, the server re-sorts all tickets so HIGH priority tickets appear first in list responses.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePriorityRequest'
+            example:
+              priority: HIGH
+      responses:
+        '200':
+          description: Priority updated — returns the full updated ticket
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDto'
+              example:
+                id: T003
+                title: Wrong label on WC2026 premium album boxes
+                priority: HIGH
+                status: OPEN
+                supplier: DistribuPack Norte
+                created_at: "2026-05-14"
+                category: DISTRIBUTION
+                description: >
+                  Spanish-language label applied to English-edition premium album boxes
+                  shipped to Belize and Jamaica. Recall of approximately 800 units required.
+        '400':
+          description: Invalid priority value
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: BAD_REQUEST
+                message: "priority must be one of: HIGH, MEDIUM, LOW"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    TicketId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Ticket identifier (e.g. T001)
+      example: T001
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: UNAUTHORIZED
+            message: A valid bearer token is required
+    NotFound:
+      description: Ticket not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: NOT_FOUND
+            message: Ticket T999 does not exist
+
+  schemas:
+
+    TicketDto:
+      type: object
+      required: [id, title, priority, status, supplier, created_at, category, description]
+      properties:
+        id:
+          type: string
+          description: Unique ticket identifier
+          example: T001
+        title:
+          type: string
+          description: Short issue summary
+          example: Sticker pack shortage — WC2026 Group A
+        priority:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+          example: HIGH
+        status:
+          type: string
+          enum: [OPEN, IN_PROGRESS, RESOLVED, CLOSED]
+          example: OPEN
+        supplier:
+          type: string
+          description: Supplier or logistics partner responsible
+          example: Editorial Panini S.A.
+        created_at:
+          type: string
+          format: date
+          example: "2026-05-10"
+        category:
+          type: string
+          enum: [INVENTORY, LOGISTICS, DISTRIBUTION, PROVIDER]
+          example: INVENTORY
+        description:
+          type: string
+          description: Full description of the issue
+          example: >
+            Inventory count shows 2,400 sticker packs missing from the Group A allocation.
+
+    CreateTicketRequest:
+      type: object
+      required: [title, priority, supplier, category, description]
+      properties:
+        title:
+          type: string
+          example: Duplicate stickers in WC2026 premium pack
+        priority:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+          example: MEDIUM
+        supplier:
+          type: string
+          example: DistribuPack Norte
+        category:
+          type: string
+          enum: [INVENTORY, LOGISTICS, DISTRIBUTION, PROVIDER]
+          example: DISTRIBUTION
+        description:
+          type: string
+          example: Customers in Panama City reported receiving duplicate sticker sets.
+
+    UpdateStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [OPEN, IN_PROGRESS, RESOLVED, CLOSED]
+          example: RESOLVED
+
+    UpdatePriorityRequest:
+      type: object
+      required: [priority]
+      properties:
+        priority:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+          example: HIGH
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: agent@panini.com
+        password:
+          type: string
+          format: password
+          example: panini2026
+
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: JWT bearer token, include in Authorization header for all subsequent requests
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example
+        agent_name:
+          type: string
+          example: Distribution Agent
+        email:
+          type: string
+          example: agent@panini.com
+
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          description: Machine-readable error code
+          example: NOT_FOUND
+        message:
+          type: string
+          description: Human-readable description
+          example: Ticket T999 does not exist
